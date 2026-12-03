@@ -54,7 +54,15 @@ npm start
 ### Excel export
 
 Every material, Key component and Feature Value can be exported with the green
-sheet icon. Percentages are green when up and red when down.
+sheet icon. You choose the months first, within the months the item has data for.
+
+- A material is one sheet: its baselines on top, then prices, MoM %, Cum % and
+  the baseline that applies to each month.
+- A Key component file also has a Composition sheet and one sheet for each of
+  its materials.
+- A Feature Value file has the same, plus one sheet for each Key component.
+- MoM % and Cum % are on the same sheet. Percentages are green when up and red
+  when down, and month headers are grey for past months and blue for the current month.
 
 ## Sharing with a team
 

@@ -100,6 +100,35 @@ function loadComposite(kind, id, cache = new Map()) {
   return out;
 }
 
+/** Optional ?from=YYYY-MM&to=YYYY-MM on the export links. */
+function exportRange(req) {
+  const { from, to } = req.query;
+  for (const v of [from, to]) if (v != null && !YM.test(v)) bad('Invalid month');
+  if (from && to && from > to) bad('The start month must not be after the end month');
+  return { from: from || null, to: to || null };
+}
+
+/** Everything an export of a Key component / Feature Value needs, including what sits underneath it. */
+function exportBundle(kind, id) {
+  const k = KINDS[kind];
+  const cache = new Map();
+  const top = loadComposite(kind, id, cache);
+  const links = (kd, pid) => all(`SELECT ${KINDS[kd].child} AS child, pct FROM ${KINDS[kd].link} WHERE ${KINDS[kd].fk}=? ORDER BY rowid`, pid);
+  const materials = new Map();
+  const matParts = (cid) => links('components', cid).map((l) => {
+    const m = cache.get(`m:${l.child}`);
+    materials.set(m.id, m);
+    return { name: m.name, pct: l.pct };
+  });
+  const base = { label: k.label, childLabel: k.childLabel, name: top.name, result: top.result };
+  if (kind === 'components') return { ...base, parts: matParts(top.id), components: [], materials: [...materials.values()] };
+  const components = links('fvs', top.id).map((l) => {
+    const c = cache.get(`components:${l.child}`);
+    return { name: c.name, pct: l.pct, result: c.result, parts: matParts(c.id) };
+  });
+  return { ...base, parts: components.map((c) => ({ name: c.name, pct: c.pct })), components, materials: [...materials.values()] };
+}
+
 const compositeJson = ({ id, name, result: r }) => ({
   id, name, months: r.months, rows: r.rows, total: r.total, last_ym: r.last_ym,
   current_ym: currentYm(),
@@ -371,7 +400,7 @@ app.delete('/api/baselines/:id', (req, res) => {
 
 app.get('/api/materials/:id/export', async (req, res) => {
   const mat = loadMaterial(req.params.id);
-  sendXlsx(res, `Material - ${mat.name}`, await exportMaterial(mat));
+  sendXlsx(res, `Material - ${mat.name}`, await exportMaterial(mat, exportRange(req)));
 });
 
 for (const kind of Object.keys(KINDS)) {
@@ -415,8 +444,8 @@ for (const kind of Object.keys(KINDS)) {
     res.json({ ok: true });
   });
   app.get(`/api/${kind}/:id/export`, async (req, res) => {
-    const c = loadComposite(kind, req.params.id);
-    sendXlsx(res, `${k.label} - ${c.name}`, await exportComposite(c.result, k.childLabel));
+    const b = exportBundle(kind, req.params.id);
+    sendXlsx(res, `${k.label} - ${b.name}`, await exportComposite(b, exportRange(req)));
   });
 }
 

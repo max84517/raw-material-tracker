@@ -148,7 +148,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .grid tbody:last-child tr:last-child > * { border-bottom: 0; }
 .grid thead th { background: var(--panel-2); font-size: 12px; font-weight: 600; padding: 7px 10px; white-space: nowrap; }
 .grid th.month { min-width: 164px; text-align: right; }
-.grid th.month.past { background: var(--past); color: var(--muted); }
+.grid th.month.past { background: #414a59; color: #c3cad6; }
 .grid th.month.current { background: rgba(76, 141, 255, 0.28); color: #fff; }
 .grid th.month.future { background: var(--panel-2); color: var(--text); border-bottom-style: dashed; }
 .grid .sticky { position: sticky; left: 0; z-index: 2; background: var(--panel); }
@@ -258,3 +258,7 @@ a.btn { text-decoration: none; display: inline-block; }
 .grid .hp .cell.locked { cursor: not-allowed; }
 .sel-stats { float: right; display: flex; gap: 18px; margin: 9px 0 0 28px; min-height: 20px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sel-stats b { color: var(--text); font-weight: 600; margin-left: 3px; }
+
+/* ---------- export dialog ---------- */
+.export-name { font-weight: 600; margin-bottom: 12px; }
+.export-range { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

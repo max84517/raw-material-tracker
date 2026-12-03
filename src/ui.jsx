@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { api } from './api.js';
 
 export const fmtYm = (ym) => (ym ? ym.replace('-', ' ') : '—');
 export const fmtPrice = (v) =>
@@ -61,11 +63,68 @@ export function IconBtn({ icon, title, onClick, className = '', disabled }) {
   );
 }
 
+/** Excel button: opens a small dialog to choose the months, then downloads the file. */
 export function ExcelLink({ href, title = 'Export to Excel' }) {
+  const [open, setOpen] = useState(false);
   return (
-    <a className="icon-btn" href={href} title={title} aria-label={title} onClick={(e) => e.stopPropagation()}>
-      <Icon.excel />
-    </a>
+    <>
+      <IconBtn icon="excel" title={title} onClick={() => setOpen(true)} />
+      {open && createPortal(
+        // Clicks inside the dialog must not reach the table row the button sits in.
+        <span onClick={(e) => e.stopPropagation()}><ExportDialog href={href} onClose={() => setOpen(false)} /></span>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+function ExportDialog({ href, onClose }) {
+  const [d, setD] = useState(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  // "/api/materials/3/export" -> "/materials/3": the item itself tells which months it has.
+  const itemUrl = href.slice('/api'.length, -'/export'.length);
+  const composite = !itemUrl.startsWith('/materials/');
+  useEffect(() => {
+    api.get(itemUrl).then((r) => {
+      setD(r);
+      setFrom(r.months[0] || '');
+      setTo(r.months.at(-1) || '');
+    }).catch((e) => { toast(e.message); onClose(); });
+  }, []);
+  const months = d?.months || [];
+  const url = months.length ? `${href}?from=${from}&to=${to}` : href;
+  return (
+    <Modal title="Export to Excel" onClose={onClose} size="small">
+      {!d ? <p className="muted">Loading…</p> : (
+        <>
+          <p className="export-name">{d.name}</p>
+          {months.length ? (
+            <div className="export-range">
+              <label className="field">
+                <span>From</span>
+                <select value={from} onChange={(e) => { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); }}>
+                  {months.map((ym) => <option key={ym} value={ym}>{fmtYm(ym)}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>To</span>
+                <select value={to} onChange={(e) => setTo(e.target.value)}>
+                  {months.filter((ym) => ym >= from).map((ym) => <option key={ym} value={ym}>{fmtYm(ym)}</option>)}
+                </select>
+              </label>
+            </div>
+          ) : (
+            <p className="muted">There are no months with data yet, so the file will only contain the layout.</p>
+          )}
+          {composite && <p className="muted small">The file also contains a Composition sheet and one sheet for every item underneath, limited to the same months.</p>}
+          <div className="actions">
+            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            <a className="btn primary" href={url} onClick={() => setTimeout(onClose, 0)}>Export</a>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 
