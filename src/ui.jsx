@@ -1,0 +1,167 @@
+import { useEffect, useState } from 'react';
+
+export const fmtYm = (ym) => (ym ? ym.replace('-', ' ') : '—');
+export const fmtPrice = (v) =>
+  v == null ? '' : '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const ymAdd = (ym, n) => {
+  const [y, m] = ym.split('-').map(Number);
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+};
+export const METHOD_NAMES = {
+  manual: 'Manual', average: 'Average', min: 'Min', max: 'Max',
+  median: 'Median', incident: 'Incident', keep: 'Keep',
+};
+
+export function Pct({ v }) {
+  if (v == null) return <span className="muted">—</span>;
+  const r = Math.round(v * 1000) / 10;
+  const cls = r > 0 ? 'up' : r < 0 ? 'down' : 'flat';
+  return <span className={cls}>{(r > 0 ? '+' : '') + r.toFixed(1)}%</span>;
+}
+
+/** "MoM: +3.4%, Cum: -2.3%" – each part only when it exists. */
+export function MomCum({ mom, cum }) {
+  if (mom == null && cum == null) return null;
+  return (
+    <>
+      {mom != null && <>MoM: <Pct v={mom} /></>}
+      {mom != null && cum != null && ', '}
+      {cum != null && <>Cum: <Pct v={cum} /></>}
+    </>
+  );
+}
+
+const S = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' };
+export const Icon = {
+  pencil: () => <svg {...S}><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>,
+  gear: () => <svg {...S}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></svg>,
+  plus: () => <svg {...S}><path d="M12 5v14M5 12h14" /></svg>,
+  dots: () => <svg {...S}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>,
+  trash: () => <svg {...S}><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></svg>,
+  logout: () => <svg {...S}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></svg>,
+  close: () => <svg {...S}><path d="M18 6 6 18M6 6l12 12" /></svg>,
+  excel: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+      <rect x="2" y="3" width="20" height="18" rx="3" fill="#1d7044" />
+      <path d="M2.5 9h19M2.5 15h19M9 3.5v17M15.5 9v11.5" stroke="#fff" strokeWidth="1.6" />
+    </svg>
+  ),
+};
+
+export function IconBtn({ icon, title, onClick, className = '', disabled }) {
+  const I = Icon[icon];
+  return (
+    <button
+      type="button" className={'icon-btn ' + className} title={title} aria-label={title} disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); onClick?.(e); }}
+    >
+      <I />
+    </button>
+  );
+}
+
+export function ExcelLink({ href, title = 'Export to Excel' }) {
+  return (
+    <a className="icon-btn" href={href} title={title} aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <Icon.excel />
+    </a>
+  );
+}
+
+export function Modal({ title, onClose, children, size = '', headerExtra }) {
+  return (
+    <div className="overlay">
+      <div className={'modal ' + size} role="dialog" aria-label={typeof title === 'string' ? title : undefined}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          {headerExtra}
+          <IconBtn icon="close" title="Close" onClick={onClose} />
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Confirm({ title = 'Confirm', text, yes = 'Yes', no = 'No', danger, onYes, onNo }) {
+  return (
+    <Modal title={title} onClose={onNo} size="small">
+      <p className="confirm-text">{text}</p>
+      <div className="actions">
+        <button type="button" className="btn" onClick={onNo}>{no}</button>
+        <button type="button" className={'btn ' + (danger ? 'danger' : 'primary')} onClick={onYes} autoFocus>{yes}</button>
+      </div>
+    </Modal>
+  );
+}
+
+export function NamePrompt({ title, label = 'Name', initial = '', submit = 'Save', onSubmit, onClose }) {
+  const [v, setV] = useState(initial);
+  return (
+    <Modal title={title} onClose={onClose} size="small">
+      <form onSubmit={(e) => { e.preventDefault(); if (v.trim()) onSubmit(v.trim()); }}>
+        <label className="field">
+          <span>{label}</span>
+          <input autoFocus value={v} onChange={(e) => setV(e.target.value)} maxLength={80} />
+        </label>
+        <div className="actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn primary" disabled={!v.trim()}>{submit}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ---- toast ----
+let pushToast = () => {};
+export const toast = (msg, kind = 'error') => pushToast({ msg, kind, id: Math.random() });
+/** Runs an async action and shows any failure as a toast. Returns true on success. */
+export async function attempt(fn) {
+  try { await fn(); return true; } catch (e) { toast(e.message); return false; }
+}
+export function Toasts() {
+  const [list, setList] = useState([]);
+  useEffect(() => {
+    pushToast = (t) => {
+      setList((l) => [...l, t]);
+      setTimeout(() => setList((l) => l.filter((x) => x.id !== t.id)), 5000);
+    };
+  }, []);
+  return (
+    <div className="toasts">
+      {list.map((t) => <div key={t.id} className={'toast ' + t.kind}>{t.msg}</div>)}
+    </div>
+  );
+}
+
+// ---- hover tooltip that is not clipped by scrolling tables ----
+export function useTip() {
+  const [tip, setTip] = useState(null);
+  const bind = (lines) =>
+    lines?.length
+      ? {
+          onMouseEnter: (e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setTip({ x: r.left + r.width / 2, y: r.bottom + 6, lines });
+          },
+          onMouseLeave: () => setTip(null),
+        }
+      : {};
+  const node = tip && (
+    <div className="tip" style={{ left: Math.min(tip.x, window.innerWidth - 180), top: tip.y }}>
+      <div className="tip-title">Missing data</div>
+      {tip.lines.map((l, i) => <div key={i}>{l}</div>)}
+    </div>
+  );
+  return [node, bind];
+}
+
+/** Shared month-column logic: latest 6 months unless expanded. */
+export function useMonthWindow(months) {
+  const [expanded, setExpanded] = useState(false);
+  const canCollapse = months.length > 6;
+  const visible = expanded || !canCollapse ? months : months.slice(-6);
+  return { visible, hidden: months.length - visible.length, expanded, setExpanded, canCollapse };
+}

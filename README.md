@@ -1,0 +1,105 @@
+# Raw Material Tracker
+
+A local web app for tracking raw material prices and how they move the cost of
+Key components and Feature Values. Data is stored in a SQLite file next to the
+program, so nothing leaves your PC or your synced folder.
+
+## Quick start
+
+1. Install [Node.js](https://nodejs.org) 22.13 or newer (24 recommended).
+2. Double-click `start.bat`.
+   - The first run installs packages and builds the page, which takes a minute.
+   - Your browser opens at <http://localhost:5177>.
+3. When you are done, click **Log out** in the top right corner, or just close
+   the browser tab. The program stops by itself.
+
+To start without the batch file:
+
+```
+npm install
+npm run build
+npm start
+```
+
+## What it does
+
+### Raw material
+
+- Each material has a date range and a list of incidents (suppliers or price
+  sources). The **HP** incident is always there and holds the price HP uses.
+- The HP price of each month is set with **Set price**: Manual, Average, Min,
+  Max, Median, a single Incident, or Keep (same as the previous month). A new
+  month inherits the method of the month before it.
+- **Carry-forward** (gear menu) fills the empty months after an incident's last
+  real price. Carried prices are shown in yellow and are not stored.
+- **Set baseline** defines the reference price and the month it takes effect.
+  - MoM % compares with the previous month.
+  - Cum % compares with the baseline that covers that month.
+- The list shows Current price, Forecast price (the last month of the range),
+  Latest baseline and the method applied.
+- Click or drag across price cells to see Count, Average, Sum, Max, Min and
+  Std dev at the bottom right, like in Excel.
+- **Import prices** loads many prices from an Excel file. Download the template
+  from the same dialog; you get a preview before anything is saved.
+
+### Key component and Feature Value
+
+- A Key component is a set of raw materials, each with a percentage.
+- A Feature Value is a set of Key components, each with a percentage.
+- The percentages do not need to add up to 100.
+- Total MoM % and Cum % are the weighted sum of the items. When an item is
+  missing a price or a baseline the total is left blank, and hovering over it
+  tells you what is missing.
+
+### Excel export
+
+Every material, Key component and Feature Value can be exported with the green
+sheet icon. Percentages are green when up and red when down.
+
+## Sharing with a team
+
+Put the whole folder in a SharePoint or OneDrive library that everybody syncs,
+and let each person run `start.bat` on their own PC.
+
+- Only one person can edit at a time. Everybody else opens in **view only**
+  mode, with a banner that shows who is editing or who edited last.
+- Editing is released when the editor logs out or closes the browser tab.
+- If the editor's PC went silent for 10 minutes, others can start editing.
+  **Take over editing** is also available at any time.
+- Wait for OneDrive to finish syncing before you start editing. The program
+  warns you when the local data is not the latest saved version.
+- A view-only page does not refresh by itself. Reload it to see new data.
+
+## Data and backup
+
+| Path | Content |
+| --- | --- |
+| `data/tracker.db` | All data (SQLite) |
+| `data/lock.json` | Who is editing right now |
+
+Copy `data/tracker.db` to back up. The `data` folder is not part of the git
+repository.
+
+## Development
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Vite dev server for the page (start the API with `npm start` too) |
+| `npm run build` | Build the page into `dist/` |
+| `npm start` | Run the server on port 5177 |
+| `npm test` | Run the calculation tests |
+
+After changing files in `src/`, run `npm run build` again. After changing files
+in `server/`, restart the program.
+
+Environment variables:
+
+| Name | Purpose |
+| --- | --- |
+| `PORT` | Port to listen on (default 5177) |
+| `TRACKER_DATA_DIR` | Folder for the database and the lock file |
+| `OPEN_BROWSER=1` | Open the browser on start |
+| `AUTO_EXIT=1` | Stop the program when the last browser tab closes |
+
+Built with Node.js, Express, the built-in `node:sqlite` module, ExcelJS, React
+and Vite.
