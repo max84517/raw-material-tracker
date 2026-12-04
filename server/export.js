@@ -2,7 +2,7 @@
 // A Key component / Feature Value is a workbook: its own sheet (MoM% and Cum%
 // together), a Composition sheet, then one sheet per item underneath it.
 import ExcelJS from 'exceljs';
-import { methodLabel, currentYm } from './calc.js';
+import { methodLabel, currentYm, quarterSpanLabel } from './calc.js';
 
 const label = (ym) => ym.replace('-', ' ');
 const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
@@ -169,6 +169,80 @@ function compositeSheet(ws, title, comp, itemLabel, range) {
   ws.views = [{ state: 'frozen', xSplit: 3, ySplit: head.number }];
 }
 
+/**
+ * First sheet of a Feature Value file: every material with its share of the whole
+ * Feature Value (BOM %). Each comparison adds two columns under a merged heading:
+ *   Material cost up %        = average HP price of the compared quarters against the base quarters
+ *   FV cost up % (Estimated)  = Material cost up % x BOM %
+ */
+function summarySheet(ws, bundle, comparisons) {
+  const fixed = ['Component', 'Material', 'BOM %'];
+  const two = comparisons.length > 0; // two header rows only when there is something to group
+  const top = ws.addRow([...fixed]);
+  if (two) {
+    const sub = ws.addRow([]);
+    fixed.forEach((_, i) => ws.mergeCells(1, i + 1, 2, i + 1));
+    comparisons.forEach((c, i) => {
+      const col = fixed.length + 1 + i * 2;
+      top.getCell(col).value = `${quarterSpanLabel(c.base.from, c.base.to)} vs ${quarterSpanLabel(c.other.from, c.other.to)}`;
+      ws.mergeCells(1, col, 1, col + 1);
+      sub.getCell(col).value = 'Material cost up %';
+      sub.getCell(col + 1).value = ['FV cost up %', '(Estimated)'].join(String.fromCharCode(10));
+    });
+  }
+  const headRows = two ? 2 : 1;
+  for (let r = 1; r <= headRows; r++)
+    for (let c = 1; c <= fixed.length + comparisons.length * 2; c++) {
+      const cell = ws.getCell(r, c);
+      cell.fill = HEAD;
+      cell.font = WHITE;
+      cell.alignment = c >= 3 ? { ...CENTER, wrapText: true } : { vertical: 'middle' };
+    }
+  if (two) ws.getRow(2).height = 32;
+
+  const byId = new Map(bundle.materials.map((m) => [m.id, m]));
+  const average = (mat, { from, to }) => {
+    const cells = mat?.incidents.find((i) => i.is_hp)?.cells || {};
+    const vals = (mat?.months || []).filter((ym) => ym >= from && ym <= to).map((ym) => cells[ym].price).filter((v) => v != null);
+    return vals.length ? vals.reduce((x, y) => x + y, 0) / vals.length : null;
+  };
+  const signed = (cell, value, fmt) => {
+    cell.value = value;
+    cell.numFmt = fmt;
+    cell.alignment = CENTER;
+    const shown = value == null ? 0 : Math.round(value * 100000);
+    if (shown) cell.font = { color: { argb: shown > 0 ? UP : DOWN } };
+  };
+  for (const c of bundle.components)
+    for (const m of c.parts) {
+      // BOM % = material share in the component x component share in the Feature Value.
+      const bom = (c.pct * m.pct) / 10000;
+      const row = ws.addRow([c.name, m.name, Math.round(bom * 1000000) / 10000]);
+      shareCell(row.getCell(3));
+      comparisons.forEach((cmp, i) => {
+        const base = average(byId.get(m.id), cmp.base);
+        const other = average(byId.get(m.id), cmp.other);
+        const up = base != null && other != null && base !== 0 ? (other - base) / base : null;
+        const col = fixed.length + 1 + i * 2;
+        signed(row.getCell(col), up, '+0.0%;-0.0%;0.0%');
+        signed(row.getCell(col + 1), up == null ? null : up * bom, '+0.00%;-0.00%;0.00%');
+      });
+    }
+  mergeRuns(ws, headRows, 1, [1]);
+  for (let i = 1; i <= 3; i++) {
+    let len = 0;
+    ws.getColumn(i).eachCell((c) => { len = Math.max(len, String(c.text ?? '').length); });
+    ws.getColumn(i).width = Math.min(Math.max(len + 3, 10), 32);
+  }
+  for (let i = 0; i < comparisons.length * 2; i++) ws.getColumn(fixed.length + 1 + i).width = 20;
+  // Grid lines around every cell of the table.
+  const line = { style: 'thin', color: { argb: 'FF6B7280' } };
+  for (let r = 1; r <= ws.rowCount; r++)
+    for (let c = 1; c <= fixed.length + comparisons.length * 2; c++)
+      ws.getCell(r, c).border = { top: line, left: line, bottom: line, right: line };
+  ws.views = [{ state: 'frozen', xSplit: two ? 3 : 0, ySplit: headRows }];
+}
+
 /** Small tables: what the Feature Value is made of, then what each Key component is made of. */
 function compositionSheet(ws, bundle) {
   const table = (cols, rows) => {
@@ -205,10 +279,11 @@ export async function exportMaterial(mat, range) {
  *            components:[{name,pct,result,parts:[{name,pct}]}]  (Feature Value only),
  *            materials:[computed material] }
  */
-export async function exportComposite(bundle, range) {
+export async function exportComposite(bundle, range, comparisons = []) {
   const wb = new ExcelJS.Workbook();
   const name = sheetNamer();
   const isFv = bundle.components.length > 0;
+  if (isFv) summarySheet(wb.addWorksheet(name('', 'Summary')), bundle, comparisons);
   compositeSheet(wb.addWorksheet(name(isFv ? 'FV - ' : 'KC - ', bundle.name)), `${bundle.label}: ${bundle.name}`, bundle.result, bundle.childLabel, range);
   for (const c of bundle.components)
     compositeSheet(wb.addWorksheet(name('KC - ', c.name)), `Key component: ${c.name}`, c.result, 'Material', range);

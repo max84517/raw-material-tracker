@@ -18,6 +18,11 @@ export default function MaterialsTab() {
     await load();
     setOpenId(id);
   });
+  const copy = (m, name) => attempt(async () => {
+    await api.post(`/materials/${m.id}/copy`, { name });
+    setDialog(null);
+    await load();
+  });
   const rename = (m, name) => attempt(async () => {
     await api.patch(`/materials/${m.id}`, { name });
     setDialog(null);
@@ -70,6 +75,7 @@ export default function MaterialsTab() {
                 <td rowSpan={2}>{m.method_applied || <span className="muted">—</span>}</td>
                 <td rowSpan={2} className="act">
                   <ExcelLink href={`/api/materials/${m.id}/export`} />
+                  <IconBtn icon="copy" className="edit-only" title="Duplicate" onClick={() => setDialog({ type: 'copy', m })} />
                   <IconBtn icon="pencil" className="edit-only" title="Rename" onClick={() => setDialog({ type: 'rename', m })} />
                   <IconBtn icon="trash" className="edit-only" title="Delete" onClick={() => setDialog({ type: 'delete', m })} />
                 </td>
@@ -88,6 +94,7 @@ export default function MaterialsTab() {
       {openId && <MaterialModal id={openId} onClose={() => { setOpenId(null); load(); }} />}
       {dialog?.type === 'import' && <ImportModal onClose={() => setDialog(null)} onDone={() => { setDialog(null); load(); }} />}
       {dialog?.type === 'add' && <NamePrompt title="Add material" label="Material name" submit="Add" onSubmit={add} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'copy' && <NamePrompt title="Duplicate material" label="Name of the copy" initial={`${dialog.m.name} (copy)`} submit="Duplicate" onSubmit={(n) => copy(dialog.m, n)} onClose={() => setDialog(null)} />}
       {dialog?.type === 'rename' && <NamePrompt title="Rename material" label="Material name" initial={dialog.m.name} onSubmit={(n) => rename(dialog.m, n)} onClose={() => setDialog(null)} />}
       {dialog?.type === 'delete' && (
         <Confirm title="Delete material" danger yes="Delete" no="Cancel"

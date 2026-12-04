@@ -43,6 +43,7 @@ export const Icon = {
   trash: () => <svg {...S}><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></svg>,
   logout: () => <svg {...S}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></svg>,
   close: () => <svg {...S}><path d="M18 6 6 18M6 6l12 12" /></svg>,
+  copy: () => <svg {...S}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></svg>,
   excel: () => (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
       <rect x="2" y="3" width="20" height="18" rx="3" fill="#1d7044" />
@@ -78,33 +79,100 @@ export function ExcelLink({ href, title = 'Export to Excel' }) {
   );
 }
 
+// HP fiscal year starts in November: Q1 Nov-Jan, Q2 Feb-Apr, Q3 May-Jul, Q4 Aug-Oct.
+const fiscalIndex = (ym) => (Number(ym.slice(5)) + 1) % 12;
+const quarterName = (ym) => {
+  const [y, m] = ym.split('-').map(Number);
+  return `FY${String(m >= 11 ? y + 1 : y).slice(2)}Q${Math.floor(fiscalIndex(ym) / 3) + 1}`;
+};
+/** Whole fiscal quarters that touch the months from..to: [{ label, from, to }]. */
+const quartersBetween = (from, to) => {
+  const list = [];
+  for (let ym = ymAdd(from, -(fiscalIndex(from) % 3)); ym <= to; ym = ymAdd(ym, 3))
+    list.push({ label: quarterName(ym), from: ym, to: ymAdd(ym, 2) });
+  return list;
+};
+
 function ExportDialog({ href, onClose }) {
   const [d, setD] = useState(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [step, setStep] = useState('range');
+  const [cmps, setCmps] = useState([]);
   // "/api/materials/3/export" -> "/materials/3": the item itself tells which months it has.
   const itemUrl = href.slice('/api'.length, -'/export'.length);
   const composite = !itemUrl.startsWith('/materials/');
+  const isFv = itemUrl.startsWith('/fvs/');
+  // A Feature Value file starts on the first month of a fiscal quarter (when the data has one).
+  const startsOf = (months) => {
+    const q = isFv ? months.filter((ym) => fiscalIndex(ym) % 3 === 0) : [];
+    return q.length ? q : months;
+  };
   useEffect(() => {
-    api.get(itemUrl).then((r) => {
+    api.get(composite ? itemUrl + '/export-info' : itemUrl).then((r) => {
       setD(r);
-      setFrom(r.months[0] || '');
+      setFrom(startsOf(r.months)[0] || '');
       setTo(r.months.at(-1) || '');
     }).catch((e) => { toast(e.message); onClose(); });
   }, []);
   const months = d?.months || [];
-  const url = months.length ? `${href}?from=${from}&to=${to}` : href;
+  const range = months.length ? `from=${from}&to=${to}` : '';
+  const quarters = d?.material_span ? quartersBetween(d.material_span.from, d.material_span.to) : [];
+  const last = quarters.length - 1;
+  const startCompare = () => {
+    if (!cmps.length) setCmps([{ a1: 0, a2: 0, b1: last, b2: last }]);
+    setStep('compare');
+  };
+  const setCmp = (i, key, v) => setCmps((list) => list.map((c, j) => {
+    if (j !== i) return c;
+    const n = { ...c, [key]: v };
+    if (n.a2 < n.a1) n.a2 = n.a1;
+    if (n.b2 < n.b1) n.b2 = n.b1;
+    return n;
+  }));
+  const cmpUrl = href + '?' + [range, ...cmps.map((c) => `cmp=${quarters[c.a1].from}:${quarters[c.a2].to}:${quarters[c.b1].from}:${quarters[c.b2].to}`)].filter(Boolean).join('&');
+  const pick = (i, key, min, label) => (
+    <select aria-label={label} value={cmps[i][key]} onChange={(e) => setCmp(i, key, +e.target.value)}>
+      {quarters.map((q, n) => n >= min && <option key={q.label} value={n}>{q.label}</option>)}
+    </select>
+  );
+
+  if (step === 'compare') {
+    return (
+      <Modal title="Export with comparison" onClose={onClose} size="medium">
+        <p className="muted small">
+          Each comparison adds two columns to the Summary sheet: the change of every material's average HP price from the first quarters to the second quarters, and that change × BOM %.
+        </p>
+        <div className="cmp-list">
+          {cmps.map((c, i) => (
+            <div className="cmp-row" key={i}>
+              {pick(i, 'a1', 0, `Comparison ${i + 1} base from`)}<span className="muted">–</span>{pick(i, 'a2', c.a1, `Comparison ${i + 1} base to`)}
+              <b>vs</b>
+              {pick(i, 'b1', 0, `Comparison ${i + 1} compared from`)}<span className="muted">–</span>{pick(i, 'b2', c.b1, `Comparison ${i + 1} compared to`)}
+              <IconBtn icon="trash" title={`Remove comparison ${i + 1}`} disabled={cmps.length === 1} onClick={() => setCmps((l) => l.filter((_, j) => j !== i))} />
+            </div>
+          ))}
+        </div>
+        <button type="button" className="btn" disabled={cmps.length >= 30} onClick={() => setCmps((l) => [...l, { a1: 0, a2: 0, b1: last, b2: last }])}>+ Add comparison</button>
+        <div className="actions">
+          <button type="button" className="btn" onClick={() => setStep('range')}>Back</button>
+          <a className="btn primary" href={cmpUrl} onClick={() => setTimeout(onClose, 0)}>Export</a>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal title="Export to Excel" onClose={onClose} size="small">
+    <Modal title="Export to Excel" onClose={onClose} size={isFv ? 'medium' : 'small'}>
       {!d ? <p className="muted">Loading…</p> : (
         <>
           <p className="export-name">{d.name}</p>
           {months.length ? (
             <div className="export-range">
               <label className="field">
-                <span>From</span>
+                <span>From{isFv ? ' (first month of a quarter)' : ''}</span>
                 <select value={from} onChange={(e) => { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); }}>
-                  {months.map((ym) => <option key={ym} value={ym}>{fmtYm(ym)}</option>)}
+                  {startsOf(months).map((ym) => <option key={ym} value={ym}>{fmtYm(ym)}{isFv ? ` (${quarterName(ym)})` : ''}</option>)}
                 </select>
               </label>
               <label className="field">
@@ -120,7 +188,8 @@ function ExportDialog({ href, onClose }) {
           {composite && <p className="muted small">The file also contains a Composition sheet and one sheet for every item underneath, limited to the same months.</p>}
           <div className="actions">
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
-            <a className="btn primary" href={url} onClick={() => setTimeout(onClose, 0)}>Export</a>
+            {isFv && <button type="button" className="btn" disabled={!quarters.length} onClick={startCompare}>Export with comparison</button>}
+            <a className="btn primary" href={range ? `${href}?${range}` : href} onClick={() => setTimeout(onClose, 0)}>Export</a>
           </div>
         </>
       )}

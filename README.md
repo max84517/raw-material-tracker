@@ -45,10 +45,14 @@ npm start
     Q4 Aug–Oct. H1 is Q1 + Q2, H2 is Q3 + Q4.
 - The list shows Current price, Forecast price (the last month of the range),
   Latest baseline and the method applied.
+- **Avg. QoQ** compares the average price of a whole fiscal quarter with the
+  quarter before it, shown as one cell per quarter under each incident.
 - Click or drag across price cells to see Count, Average, Sum, Max, Min and
   Std dev at the bottom right, like in Excel.
 - **Import prices** loads many prices from an Excel file. Download the template
   from the same dialog; you get a preview before anything is saved.
+- The copy icon duplicates a material with its range, incidents, prices,
+  Set price methods and baselines.
 
 ### Key component and Feature Value
 
@@ -58,19 +62,37 @@ npm start
 - Total MoM % and Cum % are the weighted sum of the items. When an item is
   missing a price or a baseline the total is left blank, and hovering over it
   tells you what is missing.
+- Avg. QoQ is weighted the same way, with one value per fiscal quarter.
+- The copy icon duplicates a Key component or Feature Value with the same items
+  and percentages. The copy points to the same items; they are not duplicated.
 
 ### Excel export
 
 Every material, Key component and Feature Value can be exported with the green
-sheet icon. You choose the months first, within the months the item has data for.
+sheet icon. You choose the months first, within the months the item has data
+for. A Feature Value export starts on the first month of a fiscal quarter.
 
-- A material is one sheet: its baselines on top, then prices, MoM %, Cum % and
-  the baseline that applies to each month.
-- A Key component file also has a Composition sheet and one sheet for each of
-  its materials.
-- A Feature Value file has the same, plus one sheet for each Key component.
-- MoM % and Cum % are on the same sheet. Percentages are green when up and red
-  when down, and month headers are grey for past months and blue for the current month.
+- A material is one sheet: its baselines on top, then prices, MoM %, Cum %,
+  Avg. QoQ and the baseline that applies to each month.
+- A Key component file has its own sheet, one sheet for each of its materials,
+  and a Composition sheet at the end.
+- A Feature Value file starts with a Summary sheet, then its own sheet, one
+  sheet for each Key component and each material, and the Composition sheet.
+- MoM %, Cum % and Avg. QoQ are on the same sheet. Percentages are green when
+  up and red when down. Month headers are grey for past months and blue for the
+  current month.
+
+The Summary sheet of a Feature Value lists every material under every Key
+component with its **BOM %** (material share in the component × component
+share in the Feature Value).
+
+**Export with comparison** adds columns to the Summary sheet. Each comparison is
+a pair of fiscal quarter ranges, for example `FY24Q1-FY24Q2 vs FY26Q4-FY27Q1`,
+and you can add as many as you need. Each one adds:
+
+- **Material cost up %**: the average HP price of the second range against the
+  average of the first range.
+- **FV cost up % (Estimated)**: Material cost up % × BOM %.
 
 ## Sharing with a team
 

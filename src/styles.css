@@ -209,7 +209,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .list.main { table-layout: fixed; }
 .list.main th, .list.main td { padding-left: 12px; padding-right: 12px; overflow: hidden; text-overflow: ellipsis; }
 .list.main tr.sub td { padding-left: 12px; padding-right: 12px; }
-.list.main .act { width: 132px; text-align: center; }
+.list.main .act { width: 164px; text-align: center; }
 .list.mat th:nth-child(1) { width: 17%; }
 .list.mat th:nth-child(2), .list.mat th:nth-child(3) { width: 17%; }
 .list.mat th:nth-child(4) { width: 23%; }
@@ -271,3 +271,9 @@ a.btn { text-decoration: none; display: inline-block; }
 
 /* ---------- Avg. QoQ: one centred cell per fiscal quarter ---------- */
 .grid .sub-row.qoq-row td { text-align: center; }
+
+/* ---------- export with comparison ---------- */
+.cmp-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 12px; }
+.cmp-row { display: flex; align-items: center; gap: 8px; }
+.cmp-row select { min-width: 104px; }
+.cmp-row b { margin: 0 6px; }

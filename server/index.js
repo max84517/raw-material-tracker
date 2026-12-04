@@ -6,7 +6,7 @@ import { ROOT, all, get, run, tx, openDb, closeDb } from './db.js';
 import { state, acquire, release, status } from './lock.js';
 import { buildTemplate, runImport } from './import.js';
 import {
-  METHODS, MULTI_SOURCE, BASELINE_KINDS, BASELINE_CALCS, ruleStartsOnPeriod, ymAdd, ymRange, currentYm,
+  METHODS, MULTI_SOURCE, BASELINE_KINDS, BASELINE_CALCS, ruleStartsOnPeriod, isQuarterEdge, ymAdd, ymRange, currentYm,
   computeMaterial, materialSummary, materialItem, computeComposite, compositeItem,
 } from './calc.js';
 import { exportMaterial, exportComposite } from './export.js';
@@ -108,6 +108,22 @@ function exportRange(req) {
   return { from: from || null, to: to || null };
 }
 
+/**
+ * Optional comparisons on a Feature Value export, one per "cmp" parameter:
+ *   cmp=2023-11:2024-04:2026-08:2027-01  (base from:to, then compared from:to, whole fiscal quarters)
+ */
+function exportComparisons(req) {
+  const raw = [req.query.cmp ?? []].flat();
+  if (raw.length > 30) bad('Too many comparisons');
+  return raw.map((v) => {
+    const p = String(v).split(':');
+    if (p.length !== 4 || !p.every((ym) => YM.test(ym)) || p[0] > p[1] || p[2] > p[3]) bad('Invalid comparison');
+    if (!isQuarterEdge(p[0], 'start') || !isQuarterEdge(p[1], 'end') || !isQuarterEdge(p[2], 'start') || !isQuarterEdge(p[3], 'end'))
+      bad('A comparison must use whole fiscal quarters');
+    return { base: { from: p[0], to: p[1] }, other: { from: p[2], to: p[3] } };
+  });
+}
+
 /** Everything an export of a Key component / Feature Value needs, including what sits underneath it. */
 function exportBundle(kind, id) {
   const k = KINDS[kind];
@@ -118,7 +134,7 @@ function exportBundle(kind, id) {
   const matParts = (cid) => links('components', cid).map((l) => {
     const m = cache.get(`m:${l.child}`);
     materials.set(m.id, m);
-    return { name: m.name, pct: l.pct };
+    return { id: m.id, name: m.name, pct: l.pct };
   });
   const base = { label: k.label, childLabel: k.childLabel, name: top.name, result: top.result };
   if (kind === 'components') return { ...base, parts: matParts(top.id), components: [], materials: [...materials.values()] };
@@ -237,6 +253,28 @@ for (const step of ['preview', 'apply'])
   });
 
 app.get('/api/materials/:id', (req, res) => res.json(loadMaterial(req.params.id)));
+
+// Copy of a material under a new name: range, incidents, prices, HP methods and baselines.
+app.post('/api/materials/:id/copy', (req, res) => {
+  const src = materialRow(req.params.id);
+  const name = cleanName(req.body.name, 'Material');
+  const id = tx(() => {
+    const nid = Number(unique(() => run('INSERT INTO materials (name, start_ym, end_ym) VALUES (?,?,?)', name, src.start_ym, src.end_ym), 'Material').lastInsertRowid);
+    const map = new Map(); // old incident id -> new incident id
+    for (const inc of all('SELECT * FROM incidents WHERE material_id=? ORDER BY id', src.id)) {
+      const iid = Number(run('INSERT INTO incidents (material_id, name, is_hp, carry_forward) VALUES (?,?,?,?)', nid, inc.name, inc.is_hp, inc.carry_forward).lastInsertRowid);
+      map.set(inc.id, iid);
+      run('INSERT INTO prices (incident_id, ym, price) SELECT ?, ym, price FROM prices WHERE incident_id=?', iid, inc.id);
+    }
+    for (const h of all('SELECT * FROM hp_methods WHERE material_id=?', src.id)) {
+      const sources = JSON.parse(h.sources).map((x) => map.get(x)).filter(Boolean);
+      run('INSERT INTO hp_methods (material_id, ym, method, sources) VALUES (?,?,?,?)', nid, h.ym, h.method, JSON.stringify(sources));
+    }
+    run('INSERT INTO baselines (material_id, price, start_ym, end_ym, kind, calc) SELECT ?, price, start_ym, end_ym, kind, calc FROM baselines WHERE material_id=?', nid, src.id);
+    return nid;
+  });
+  res.json({ id });
+});
 
 app.patch('/api/materials/:id', (req, res) => {
   materialRow(req.params.id);
@@ -432,6 +470,17 @@ for (const kind of Object.keys(KINDS)) {
     });
     res.json({ id });
   });
+  // Copy under a new name, with the same items and percentages.
+  app.post(`/api/${kind}/:id/copy`, (req, res) => {
+    get(`SELECT id FROM ${k.table} WHERE id=?`, req.params.id) || bad(`${k.label} not found`, 404);
+    const name = cleanName(req.body.name, k.label);
+    const id = tx(() => {
+      const nid = Number(unique(() => run(`INSERT INTO ${k.table} (name) VALUES (?)`, name), k.label).lastInsertRowid);
+      run(`INSERT INTO ${k.link} (${k.fk}, ${k.child}, pct) SELECT ?, ${k.child}, pct FROM ${k.link} WHERE ${k.fk}=? ORDER BY rowid`, nid, req.params.id);
+      return nid;
+    });
+    res.json({ id });
+  });
   app.get(`/api/${kind}/:id`, (req, res) => res.json(compositeJson(loadComposite(kind, req.params.id))));
   app.get(`/api/${kind}/:id/items`, (req, res) => {
     get(`SELECT id FROM ${k.table} WHERE id=?`, req.params.id) || bad(`${k.label} not found`, 404);
@@ -456,7 +505,13 @@ for (const kind of Object.keys(KINDS)) {
   });
   app.get(`/api/${kind}/:id/export`, async (req, res) => {
     const b = exportBundle(kind, req.params.id);
-    sendXlsx(res, `${k.label} - ${b.name}`, await exportComposite(b, exportRange(req)));
+    sendXlsx(res, `${k.label} - ${b.name}`, await exportComposite(b, exportRange(req), kind === 'fvs' ? exportComparisons(req) : []));
+  });
+  // What the export dialog needs: the months of the item, and the months its materials cover.
+  app.get(`/api/${kind}/:id/export-info`, (req, res) => {
+    const b = exportBundle(kind, req.params.id);
+    const yms = b.materials.flatMap((m) => (m.months.length ? [m.months[0], m.months.at(-1)] : [])).sort();
+    res.json({ name: b.name, months: b.result.months, material_span: yms.length ? { from: yms[0], to: yms.at(-1) } : null });
   });
 }
 

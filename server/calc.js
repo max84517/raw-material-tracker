@@ -33,6 +33,14 @@ export const fiscalQuarter = (ym) => {
   const [y, m] = ym.split('-').map(Number);
   return `FY${String(m >= 11 ? y + 1 : y).slice(2)} Q${Math.floor(fiscalIndex(ym) / 3) + 1}`;
 };
+/** True when ym is the first (edge 'start') or last (edge 'end') month of a fiscal quarter. */
+export const isQuarterEdge = (ym, edge) => fiscalIndex(ym) % 3 === (edge === 'end' ? 2 : 0);
+/** "FY24Q1-FY24Q2" for a run of whole quarters, "FY24Q1" for a single one. */
+export const quarterSpanLabel = (from, to) => {
+  const a = fiscalQuarter(from).replace(' ', '');
+  const b = fiscalQuarter(to).replace(' ', '');
+  return a === b ? a : `${a}-${b}`;
+};
 /** Months of the fiscal quarter (qoq), half-year (hoh) or year (yoy) just before the one that contains ym. */
 export function previousPeriod(ym, kind) {
   const size = RULES[kind][1];

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api } from './api.js';
-import { attempt, Confirm, ExcelLink, fmtYm, IconBtn, Modal, Pct, toast, useMonthWindow, useTip } from './ui.jsx';
+import { attempt, Confirm, ExcelLink, fmtYm, IconBtn, Modal, NamePrompt, Pct, toast, useMonthWindow, useTip } from './ui.jsx';
 
 const CFG = {
   components: { label: 'Key component', child: 'Material', children: 'materials', childApi: '/materials' },
@@ -48,6 +48,7 @@ export default function CompositeTab({ kind }) {
                 <td>{fmtYm(it.last_ym)}</td>
                 <td className="act">
                   <ExcelLink href={`/api/${kind}/${it.id}/export`} />
+                  <IconBtn icon="copy" className="edit-only" title="Duplicate" onClick={() => setDialog({ type: 'copy', item: it })} />
                   <IconBtn icon="pencil" className="edit-only" title="Edit" onClick={() => setDialog({ type: 'edit', item: it })} />
                   <IconBtn icon="trash" className="edit-only" title="Delete" onClick={() => setDialog({ type: 'delete', item: it })} />
                 </td>
@@ -61,6 +62,10 @@ export default function CompositeTab({ kind }) {
       {viewId && <CompositeView kind={kind} id={viewId} onClose={() => setViewId(null)} />}
       {dialog?.type === 'edit' && (
         <CompositeEditor kind={kind} item={dialog.item} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />
+      )}
+      {dialog?.type === 'copy' && (
+        <NamePrompt title={`Duplicate ${cfg.label}`} label="Name of the copy" initial={`${dialog.item.name} (copy)`} submit="Duplicate" onClose={() => setDialog(null)}
+          onSubmit={(name) => attempt(async () => { await api.post(`/${kind}/${dialog.item.id}/copy`, { name }); setDialog(null); await load(); })} />
       )}
       {dialog?.type === 'delete' && (
         <Confirm title={`Delete ${cfg.label}`} danger yes="Delete" no="Cancel"
