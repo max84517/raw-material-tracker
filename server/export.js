@@ -11,6 +11,7 @@ const PAST = fill('FFD5DAE1'); // soft grey: months that are already over
 const NOW = fill('FF2F6FED'); // blue: the current month, as on screen
 const WHITE = { bold: true, color: { argb: 'FFFFFFFF' } };
 const DARK = { bold: true, color: { argb: 'FF374151' } };
+const CENTER = { horizontal: 'center', vertical: 'middle' };
 const USD = '"$"#,##0.00';
 // Percent cells: green when up, red when down (same meaning as on screen).
 const UP = 'FF1E8E3E';
@@ -26,6 +27,15 @@ const pctCells = (row, from, bold) => {
     const shown = typeof c.value === 'number' ? Math.round(c.value * 1000) : 0;
     if (shown) c.font = { bold: !!bold, color: { argb: shown > 0 ? UP : DOWN } };
   }
+};
+
+/** Writes a share (stored as 30 for 30%) as a real Excel percentage: 30% or 12.5%. */
+const shareCell = (cell) => {
+  if (typeof cell.value !== 'number') return;
+  const v = cell.value;
+  cell.value = v / 100;
+  cell.numFmt = Number.isInteger(v) ? '0%' : '0.0##%';
+  cell.alignment = CENTER;
 };
 
 /** Keeps only the months inside the chosen range (either end may be open). */
@@ -125,9 +135,11 @@ function compositeSheet(ws, title, comp, itemLabel, range) {
   ws.addRow([title]).font = { bold: true, size: 14 };
   ws.addRow([]);
   const head = headRow(ws, [itemLabel, 'Share %', 'Metric'], months);
+  head.getCell(2).alignment = CENTER;
   const add = (name, pct, src, bold) => {
     for (const [key, metric] of [['mom', 'MoM%'], ['cum', 'Cum%']]) {
       const r = ws.addRow([name, pct, metric, ...months.map((ym) => src[ym][key])]);
+      shareCell(r.getCell(2));
       if (bold) r.font = { bold: true };
       pctCells(r, 4, bold);
     }
@@ -144,7 +156,8 @@ function compositionSheet(ws, bundle) {
     if (ws.rowCount) ws.addRow([]);
     const head = ws.addRow(cols);
     head.eachCell((c) => { c.fill = HEAD; c.font = WHITE; });
-    for (const r of rows) ws.addRow(r);
+    head.getCell(3).alignment = CENTER;
+    for (const r of rows) shareCell(ws.addRow(r).getCell(3));
     mergeRuns(ws, head.number, 1, [1]);
   };
   const kc = (name, parts) => parts.map((m) => [name, m.name, m.pct]);
@@ -157,7 +170,7 @@ function compositionSheet(ws, bundle) {
   // Columns only as wide as their longest text.
   for (let i = 1; i <= 3; i++) {
     let len = 0;
-    ws.getColumn(i).eachCell((c) => { len = Math.max(len, String(c.value ?? '').length); });
+    ws.getColumn(i).eachCell((c) => { len = Math.max(len, String(c.text ?? '').length); });
     ws.getColumn(i).width = Math.min(Math.max(len + 3, 9), 32);
   }
 }
