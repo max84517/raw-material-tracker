@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import {
-  attempt, Confirm, ExcelLink, fmtPrice, fmtYm, IconBtn, METHOD_NAMES, Modal, MomCum,
+  attempt, Confirm, ExcelLink, fmtPrice, fmtYm, IconBtn, METHOD_NAMES, Modal, MomCum, Pct,
   NamePrompt, toast, useMonthWindow, ymAdd,
 } from './ui.jsx';
 
@@ -173,7 +173,7 @@ export default function MaterialModal({ id, onClose }) {
   const row = (inc) => (
     <tbody key={inc.id} className={inc.is_hp ? 'inc hp' : 'inc'}>
       <tr className="price-row">
-        <th rowSpan={2} className="sticky inc-name">
+        <th rowSpan={3} className="sticky inc-name">
           {inc.is_hp ? <span className="hp-badge">HP</span> : <span className="inc-label" title={inc.name}>{inc.name}</span>}
           {!inc.is_hp && !edit && (
             <span className="inc-tools edit-only">
@@ -182,14 +182,27 @@ export default function MaterialModal({ id, onClose }) {
             </span>
           )}
         </th>
-        <td rowSpan={2} className="ctl" />
+        <td rowSpan={3} className="ctl" />
         {win.visible.map((ym) => priceCell(inc, ym))}
-        <td rowSpan={2} className="ctl" />
+        <td rowSpan={3} className="ctl" />
       </tr>
       <tr className="sub-row">
         {win.visible.map((ym) => {
           const c = inc.cells[ym];
           return <td key={ym}>{c.price != null && <MomCum mom={c.mom} cum={c.cum} />}</td>;
+        })}
+      </tr>
+      <tr className="sub-row qoq-row">
+        {win.visible.map((ym, i) => {
+          // One cell per fiscal quarter, spanning the months of it that are on screen.
+          const c = inc.cells[ym];
+          if (i > 0 && inc.cells[win.visible[i - 1]].q === c.q) return null;
+          const span = win.visible.filter((x) => inc.cells[x].q === c.q).length;
+          return (
+            <td key={ym} colSpan={span} title={c.qavg == null ? undefined : `${c.q} average price: ${fmtPrice(c.qavg)}`}>
+              {c.q} · Avg. QoQ: <Pct v={c.qoq} />
+            </td>
+          );
         })}
       </tr>
     </tbody>
@@ -314,7 +327,7 @@ export default function MaterialModal({ id, onClose }) {
           onSubmit={(body) => act(() => api.put(`/materials/${id}/hp-method`, { ...body, yms: hpSel }))} />
       )}
       {dialog?.type === 'baseline' && (
-        <Baselines list={d.baselines} current={d.current_ym} onClose={() => setDialog(null)}
+        <Baselines list={d.baselines} current={d.current_ym} months={d.months} hpPrice={(ym) => hp.cells[ym]?.price ?? null} onClose={() => setDialog(null)}
           onAdd={(body) => attempt(async () => { await api.post(`/materials/${id}/baselines`, body); await load(); })}
           onDelete={(bid) => attempt(async () => { await api.del(`/baselines/${bid}`); await load(); })} />
       )}
@@ -440,14 +453,95 @@ function SetPrice({ count, incidents, initial, onSubmit, onClose }) {
   );
 }
 
-function Baselines({ list, current, onAdd, onDelete, onClose }) {
+// HP fiscal year starts in November: Q1 Nov-Jan, Q2 Feb-Apr, Q3 May-Jul, Q4 Aug-Oct.
+const fiscalIndex = (ym) => (Number(ym.slice(5)) + 1) % 12;
+const fiscalQuarter = (ym) => {
+  const [y, m] = ym.split('-').map(Number);
+  return `FY${String(m >= 11 ? y + 1 : y).slice(2)} Q${Math.floor(fiscalIndex(ym) / 3) + 1}`;
+};
+/** Months of the fiscal quarter (size 3) or half-year (size 6) before the one that contains ym. */
+const previousPeriod = (ym, size) => {
+  const start = ymAdd(ym, -(fiscalIndex(ym) % size));
+  return Array.from({ length: size }, (_, i) => ymAdd(start, i - size));
+};
+const BASELINE_CALC = {
+  average: ['Average', (v) => v.reduce((x, y) => x + y, 0) / v.length],
+  median: ['Median', (v) => { const t = [...v].sort((x, y) => x - y); const h = t.length >> 1; return t.length % 2 ? t[h] : (t[h - 1] + t[h]) / 2; }],
+  max: ['Max', (v) => Math.max(...v)],
+  min: ['Min', (v) => Math.min(...v)],
+};
+const BASELINE_TYPES = {
+  manual: 'Manual input',
+  period: 'HP prices of a period (fixed)',
+  qoq: 'QoQ: previous quarter (automatic)',
+  hoh: 'HoH: previous half-year (automatic)',
+  yoy: 'YoY: previous fiscal year (automatic)',
+};
+// Rule baselines: months in the period, its name, and how the periods are cut.
+const BASELINE_RULES = {
+  qoq: [3, 'quarter', 'Q1 = Nov – Jan, Q2 = Feb – Apr, Q3 = May – Jul, Q4 = Aug – Oct'],
+  hoh: [6, 'half-year', 'H1 = Nov – Apr, H2 = May – Oct'],
+  yoy: [12, 'year', 'Nov – Oct'],
+};
+
+function Baselines({ list, current, months, hpPrice, onAdd, onDelete, onClose }) {
   const [price, setPrice] = useState('');
   const [start, setStart] = useState(current);
   const [end, setEnd] = useState('');
+  const [type, setType] = useState('manual');
+  const [calc, setCalc] = useState('average');
+  const [unit, setUnit] = useState('quarter');
+  const [from, setFrom] = useState(0);
+  const [to, setTo] = useState(0);
+  const rule = type in BASELINE_RULES;
+  const calcName = BASELINE_CALC[calc][0];
+  const reduce = (yms) => {
+    const vals = yms.map(hpPrice).filter((v) => v != null);
+    return vals.length ? BASELINE_CALC[calc][1](vals) : null;
+  };
+
+  // Periods to choose from: fiscal quarters or single months, within the material's months.
+  const periods = [];
+  for (const ym of months) {
+    const label = unit === 'quarter' ? fiscalQuarter(ym) : fmtYm(ym);
+    if (periods.at(-1)?.label === label) periods.at(-1).months.push(ym);
+    else periods.push({ label, months: [ym] });
+  }
+  const lo = Math.min(from, periods.length - 1);
+  const hi = Math.max(lo, Math.min(to, periods.length - 1));
+  const span = type === 'period' ? periods.slice(lo, hi + 1).flatMap((p) => p.months) : [];
+  const used = span.filter((ym) => hpPrice(ym) != null);
+  const fixed = type === 'period' && used.length ? Math.round(reduce(span) * 10000) / 10000 : null;
+  // What a rule gives in its first month, as a preview.
+  const prev = rule && start ? previousPeriod(start, BASELINE_RULES[type][0]) : [];
+  const first = rule ? reduce(prev) : null;
+  const ready = type === 'manual' ? price !== '' : type === 'period' ? fixed != null : true;
+
   const submit = async (e) => {
     e.preventDefault();
-    if (await onAdd({ price, start_ym: start, end_ym: end || null })) { setPrice(''); setEnd(''); }
+    if (!ready) return;
+    const body = rule ? { kind: type, calc } : { kind: 'fixed', price: type === 'manual' ? price : fixed };
+    if (await onAdd({ ...body, start_ym: start, end_ym: rule ? null : end || null })) { setPrice(''); setEnd(''); }
   };
+  const changeUnit = (u) => { setUnit(u); setFrom(0); setTo(0); };
+  // A rule can only start in the first month of its period: move the month back to it.
+  const periodStart = (ym, size) => ymAdd(ym, -(fiscalIndex(ym) % size));
+  const changeType = (t) => {
+    setType(t);
+    if (t in BASELINE_RULES) setStart((s) => periodStart(s || current, BASELINE_RULES[t][0]));
+  };
+  // Period starts to choose from: around the material's months, plus two more periods ahead.
+  const starts = [];
+  if (rule) {
+    const size = BASELINE_RULES[type][0];
+    const lastYm = [months.at(-1) || current, current, start].sort().at(-1);
+    for (let ym = periodStart([months[0] || current, current, start].sort()[0], size); ym <= ymAdd(lastYm, 2 * size); ym = ymAdd(ym, size)) {
+      const fy = fiscalQuarter(ym).slice(0, 4);
+      const name = type === 'qoq' ? fiscalQuarter(ym) : type === 'hoh' ? `${fy} H${fiscalIndex(ym) < 6 ? 1 : 2}` : fy;
+      starts.push({ ym, label: `${fmtYm(ym)} (${name})` });
+    }
+  }
+  const each = rule ? BASELINE_RULES[type][1] : '';
   return (
     <Modal title="Set baseline" onClose={onClose} size="medium">
       <p className="muted small">Cum% of every incident is measured against the baseline that covers the month. Adding a baseline ends the previous one the month before it starts.</p>
@@ -456,7 +550,7 @@ function Baselines({ list, current, onAdd, onDelete, onClose }) {
         <tbody>
           {list.map((b) => (
             <tr key={b.id}>
-              <td className="r num">{fmtPrice(b.price)}</td>
+              <td className="r num">{b.label || fmtPrice(b.price)}</td>
               <td>{fmtYm(b.start_ym)}</td>
               <td>{fmtYm(b.end_ym || '9999-12')}</td>
               <td className="act"><IconBtn icon="trash" className="edit-only" title="Delete baseline" onClick={() => onDelete(b.id)} /></td>
@@ -465,17 +559,78 @@ function Baselines({ list, current, onAdd, onDelete, onClose }) {
           {!list.length && <tr><td colSpan={4} className="muted">No baseline yet – Cum% stays empty until one is set.</td></tr>}
         </tbody>
       </table>
-      <form className="row baseline-form edit-only" onSubmit={submit}>
-        <label className="field"><span>Baseline price</span>
-          <input inputMode="decimal" required value={price} onChange={(e) => setPrice(e.target.value)} />
-        </label>
-        <label className="field"><span>Effective month</span>
-          <input type="month" required value={start} onChange={(e) => setStart(e.target.value)} />
-        </label>
-        <label className="field"><span>Ended month (optional)</span>
-          <input type="month" min={start} value={end} onChange={(e) => setEnd(e.target.value)} />
-        </label>
-        <button className="btn primary">Add baseline</button>
+      <form className="baseline-form edit-only" onSubmit={submit}>
+        <div className="row">
+          <label className="field"><span>Baseline price from</span>
+            <select value={type} onChange={(e) => changeType(e.target.value)}>
+              {Object.entries(BASELINE_TYPES).map(([k, name]) => <option key={k} value={k} disabled={k === 'period' && !months.length}>{name}</option>)}
+            </select>
+          </label>
+          {type !== 'manual' && (
+            <label className="field"><span>Calculation</span>
+              <select value={calc} onChange={(e) => setCalc(e.target.value)}>
+                {Object.entries(BASELINE_CALC).map(([k, [name]]) => <option key={k} value={k}>{name}</option>)}
+              </select>
+            </label>
+          )}
+          {type === 'period' && (
+            <>
+              <label className="field"><span>Period in</span>
+                <select value={unit} onChange={(e) => changeUnit(e.target.value)}>
+                  <option value="quarter">Fiscal quarters</option>
+                  <option value="month">Months</option>
+                </select>
+              </label>
+              <label className="field"><span>From</span>
+                <select value={lo} onChange={(e) => { setFrom(+e.target.value); if (+e.target.value > hi) setTo(+e.target.value); }}>
+                  {periods.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+                </select>
+              </label>
+              <label className="field"><span>To</span>
+                <select value={hi} onChange={(e) => setTo(+e.target.value)}>
+                  {periods.map((p, i) => i >= lo && <option key={p.label} value={i}>{p.label}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+        {type === 'period' && (
+          <p className="muted small baseline-calc">
+            {used.length
+              ? <>{calcName} of the HP price in {used.length} month{used.length === 1 ? '' : 's'} ({fmtYm(span[0])} – {fmtYm(span.at(-1))}).</>
+              : <>No HP price in {fmtYm(span[0])} – {fmtYm(span.at(-1))}, so nothing can be calculated.</>}
+            {used.length > 0 && used.length < span.length && <> Skipped {span.length - used.length} month{span.length - used.length === 1 ? '' : 's'} without an HP price: {span.filter((ym) => !used.includes(ym)).map(fmtYm).join(', ')}.</>}
+            {' '}The result is saved as a fixed number and does not change when prices change later.
+          </p>
+        )}
+        {rule && (
+          <p className="muted small baseline-calc">
+            From the effective month on, every fiscal {each} uses the {calcName.toLowerCase()} HP price of the {each} before it
+            {' '}({BASELINE_RULES[type][2]}).
+            It can only start in the first month of a {each} and has no end month: it continues automatically until a later baseline starts, and follows later price changes. Months without an HP price are skipped.
+            {start && <> First value, for {fmtYm(start)}: {first == null ? <>none yet, because there is no HP price in {fmtYm(prev[0])} – {fmtYm(prev.at(-1))}</> : <b>{fmtPrice(first)}</b>} ({calcName.toLowerCase()} of {fmtYm(prev[0])} – {fmtYm(prev.at(-1))}).</>}
+          </p>
+        )}
+        <div className="row">
+          {!rule && (
+            <label className="field"><span>Baseline price</span>
+              {type === 'manual'
+                ? <input inputMode="decimal" required value={price} onChange={(e) => setPrice(e.target.value)} />
+                : <input readOnly aria-label="Calculated baseline price" value={fixed == null ? '—' : fmtPrice(fixed)} />}
+            </label>
+          )}
+          <label className="field"><span>Effective month</span>
+            {rule
+              ? <select value={start} onChange={(e) => setStart(e.target.value)}>{starts.map((o) => <option key={o.ym} value={o.ym}>{o.label}</option>)}</select>
+              : <input type="month" required value={start} onChange={(e) => setStart(e.target.value)} />}
+          </label>
+          {!rule && (
+            <label className="field"><span>Ended month (optional)</span>
+              <input type="month" min={start} value={end} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+          )}
+          <button className="btn primary" disabled={!ready}>Add baseline</button>
+        </div>
       </form>
     </Modal>
   );

@@ -22,6 +22,39 @@ const median = (v) => {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
+// HP fiscal year starts in November: Q1 Nov-Jan, Q2 Feb-Apr, Q3 May-Jul, Q4 Aug-Oct.
+// H1 = Q1 + Q2 (Nov-Apr), H2 = Q3 + Q4 (May-Oct).
+export const BASELINE_KINDS = ['fixed', 'qoq', 'hoh', 'yoy'];
+// Rule baselines: [short name, months in the period, what the period is called].
+const RULES = { qoq: ['QoQ', 3, 'quarter'], hoh: ['HoH', 6, 'half-year'], yoy: ['YoY', 12, 'fiscal year'] };
+export const BASELINE_CALCS = ['average', 'median', 'max', 'min'];
+const fiscalIndex = (ym) => (Number(ym.slice(5)) + 1) % 12; // Nov = 0 ... Oct = 11
+export const fiscalQuarter = (ym) => {
+  const [y, m] = ym.split('-').map(Number);
+  return `FY${String(m >= 11 ? y + 1 : y).slice(2)} Q${Math.floor(fiscalIndex(ym) / 3) + 1}`;
+};
+/** Months of the fiscal quarter (qoq), half-year (hoh) or year (yoy) just before the one that contains ym. */
+export function previousPeriod(ym, kind) {
+  const size = RULES[kind][1];
+  const start = ymAdd(ym, -(fiscalIndex(ym) % size));
+  return ymRange(ymAdd(start, -size), ymAdd(start, -1));
+}
+/** A rule baseline must start in the first month of its period (QoQ: Nov/Feb/May/Aug, HoH: Nov/May, YoY: Nov). */
+export const ruleStartsOnPeriod = (kind, ym) => fiscalIndex(ym) % RULES[kind][1] === 0;
+const reduceBy = (calc, vals) => {
+  if (!vals.length) return null;
+  if (calc === 'median') return median(vals);
+  if (calc === 'max') return Math.max(...vals);
+  if (calc === 'min') return Math.min(...vals);
+  return vals.reduce((a, b) => a + b, 0) / vals.length;
+};
+/** "QoQ" rows are described the same way on screen and in Excel. */
+export const baselineLabel = (b) => {
+  if (!b.kind || b.kind === 'fixed') return null;
+  const calc = (b.calc || 'average').replace(/^./, (c) => c.toUpperCase());
+  return `${RULES[b.kind][0]}: ${calc} of previous ${RULES[b.kind][2]}`;
+};
+
 function hpPrice(method, vals, manual, prev) {
   switch (method) {
     case 'manual': return manual ?? null;
@@ -38,7 +71,9 @@ function hpPrice(method, vals, manual, prev) {
 /**
  * d = { material:{id,name,start_ym,end_ym}, incidents:[{id,name,is_hp,carry_forward}],
  *       prices:{incidentId:{ym:price}}, methods:{ym:{method,sources:[ids]}},
- *       baselines:[{id,price,start_ym,end_ym}] }
+ *       baselines:[{id,price,start_ym,end_ym,kind,calc}] }
+ * A baseline is either a fixed price, or a rule (kind qoq / hoh) whose price for a
+ * month is worked out from the HP prices of the previous fiscal quarter / half-year.
  */
 export function computeMaterial(d, nowYm = currentYm()) {
   const m = d.material;
@@ -82,14 +117,42 @@ export function computeMaterial(d, nowYm = currentYm()) {
     rows[hp.id] = cells;
   }
 
+  // Baseline price per month. Rules skip months without an HP price; none at all = no baseline.
+  const hpCells = (hp && rows[hp.id]) || {};
+  const baselineByMonth = {};
+  for (const ym of months) {
+    const b = baselineFor(ym);
+    if (!b) baselineByMonth[ym] = null;
+    else if (!b.kind || b.kind === 'fixed') baselineByMonth[ym] = b.price;
+    else baselineByMonth[ym] = reduceBy(b.calc, previousPeriod(ym, b.kind).map((p) => hpCells[p]?.price).filter((v) => v != null));
+  }
+
   for (const cells of Object.values(rows)) {
     let prev = null;
     for (const ym of months) {
       const c = cells[ym];
-      const b = baselineFor(ym);
+      const b = baselineByMonth[ym];
       c.mom = c.price != null && prev != null && prev !== 0 ? (c.price - prev) / prev : null;
-      c.cum = c.price != null && b ? (c.price - b.price) / b.price : null;
+      c.cum = c.price != null && b ? (c.price - b) / b : null;
       prev = c.price;
+    }
+  }
+
+  // Avg. QoQ: the average price of a whole fiscal quarter against the average of the
+  // quarter before it. Every month of a quarter carries the same value (q, qavg, qoq).
+  for (const cells of Object.values(rows)) {
+    const quarters = [];
+    for (const ym of months) {
+      const q = fiscalQuarter(ym);
+      if (quarters.at(-1)?.q !== q) quarters.push({ q, yms: [] });
+      quarters.at(-1).yms.push(ym);
+    }
+    let prev = null;
+    for (const g of quarters) {
+      const avg = reduceBy('average', g.yms.map((ym) => cells[ym].price).filter((v) => v != null));
+      const qoq = avg != null && prev != null && prev !== 0 ? (avg - prev) / prev : null;
+      for (const ym of g.yms) Object.assign(cells[ym], { q: g.q, qavg: avg, qoq });
+      prev = avg;
     }
   }
 
@@ -100,7 +163,8 @@ export function computeMaterial(d, nowYm = currentYm()) {
       id: i.id, name: i.name, is_hp: !!i.is_hp, carry_forward: !!i.carry_forward,
       cells: rows[i.id],
     })),
-    baselines: d.baselines,
+    baselines: d.baselines.map((b) => ({ ...b, kind: b.kind || 'fixed', label: baselineLabel(b) })),
+    baseline_by_month: baselineByMonth,
   };
 }
 
@@ -126,7 +190,11 @@ export function materialSummary(mat) {
     id: mat.id, name: mat.name, has_range: mat.months.length > 0,
     current: pick(mat.current_ym),
     future: last && last > mat.current_ym ? pick(last) : null,
-    latest_baseline: bl ? { price: bl.price, ym: bl.start_ym } : null,
+    latest_baseline: bl ? {
+      // A rule shows the price it gives this month (or in its first month when it starts later).
+      price: bl.kind === 'fixed' ? bl.price : mat.baseline_by_month[bl.start_ym > mat.current_ym ? bl.start_ym : mat.current_ym] ?? null,
+      ym: bl.start_ym, kind: bl.kind,
+    } : null,
     method_applied: last ? methodLabel(mat, hp.cells[last]) : null,
   };
 }
@@ -134,6 +202,10 @@ export function materialSummary(mat) {
 /** Adapts a computed material into an "item" that a composite can aggregate. */
 export function materialItem(mat) {
   const cells = mat.incidents.find((i) => i.is_hp)?.cells || {};
+  const quarter = (c) => ({
+    qoq: c?.qoq ?? null,
+    missQoq: c?.qoq == null ? [`${mat.name}: no average HP price for ${c?.qavg == null ? 'this quarter' : 'the previous quarter'}`] : [],
+  });
   return {
     id: mat.id, name: mat.name,
     hasMonths: mat.months.filter((ym) => cells[ym].price != null),
@@ -141,12 +213,13 @@ export function materialItem(mat) {
       const c = cells[ym];
       if (!c || c.price == null) {
         const miss = [`${mat.name}: no HP price`];
-        return { has: false, mom: null, cum: null, missMom: miss, missCum: miss };
+        return { has: false, mom: null, cum: null, missMom: miss, missCum: miss, ...quarter(c) };
       }
       return {
         has: true, mom: c.mom, cum: c.cum,
         missMom: c.mom == null ? [`${mat.name}: no previous-month HP price`] : [],
         missCum: c.cum == null ? [`${mat.name}: no baseline`] : [],
+        ...quarter(c),
       };
     },
   };
@@ -155,6 +228,7 @@ export function materialItem(mat) {
 /**
  * parts = [{ item, pct }] where item = { id, name, hasMonths, get(ym) }.
  * Total MoM(i) = sum(item MoM(i) * pct), Total Cum(i) = sum(item Cum(i) * pct).
+ * Avg. QoQ works the same way, with one value per fiscal quarter.
  * A total is blank whenever any item is missing that value for the month.
  */
 export function computeComposite(parts) {
@@ -162,12 +236,14 @@ export function computeComposite(parts) {
     const rs = parts.map((p) => p.item.get(ym));
     const missMom = rs.flatMap((r) => r.missMom);
     const missCum = rs.flatMap((r) => r.missCum);
+    const missQoq = rs.flatMap((r) => r.missQoq);
     const sum = (k) => rs.reduce((a, r, i) => a + (r[k] * parts[i].pct) / 100, 0);
     return {
       has: rs.every((r) => r.has),
       mom: missMom.length ? null : sum('mom'),
       cum: missCum.length ? null : sum('cum'),
-      missMom, missCum, parts: rs,
+      qoq: missQoq.length ? null : sum('qoq'),
+      missMom, missCum, missQoq, parts: rs,
     };
   };
   const cand = [...new Set(parts.flatMap((p) => p.item.hasMonths))].sort();
@@ -177,9 +253,10 @@ export function computeComposite(parts) {
   const rows = parts.map((p) => ({ id: p.item.id, name: p.item.name, pct: p.pct, cells: {} }));
   for (const ym of months) {
     const r = getAt(ym);
-    total[ym] = { mom: r.mom, cum: r.cum, missMom: r.missMom, missCum: r.missCum };
+    const q = fiscalQuarter(ym);
+    total[ym] = { mom: r.mom, cum: r.cum, missMom: r.missMom, missCum: r.missCum, q, qoq: r.qoq, missQoq: r.missQoq };
     r.parts.forEach((pr, i) => {
-      rows[i].cells[ym] = { mom: pr.mom, cum: pr.cum, missMom: pr.missMom, missCum: pr.missCum };
+      rows[i].cells[ym] = { mom: pr.mom, cum: pr.cum, missMom: pr.missMom, missCum: pr.missCum, q, qoq: pr.qoq, missQoq: pr.missQoq };
     });
   }
   const last_ym = common.at(-1) || null;
@@ -197,7 +274,7 @@ export function compositeItem(id, name, comp) {
     id, name, hasMonths: comp.hasMonths,
     get(ym) {
       const r = comp.getAt(ym);
-      return { has: r.has, mom: r.mom, cum: r.cum, missMom: tag(r.missMom), missCum: tag(r.missCum) };
+      return { has: r.has, mom: r.mom, cum: r.cum, qoq: r.qoq, missMom: tag(r.missMom), missCum: tag(r.missCum), missQoq: tag(r.missQoq) };
     },
   };
 }

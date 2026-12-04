@@ -84,10 +84,20 @@ export function openDb(ro = false) {
   } else {
     db = new DatabaseSync(DB_PATH);
     db.exec(SCHEMA);
+    migrate();
     ro = false;
   }
   readOnly = ro;
 }
+/** Columns added after the first release. */
+function migrate() {
+  const cols = db.prepare('PRAGMA table_info(baselines)').all().map((c) => c.name);
+  // kind: 'fixed' (a number), 'qoq' / 'hoh' / 'yoy' (calculated from the previous quarter / half-year / fiscal year).
+  if (!cols.includes('kind')) db.exec("ALTER TABLE baselines ADD COLUMN kind TEXT NOT NULL DEFAULT 'fixed'");
+  // calc: average / median / max / min, only for qoq and hoh.
+  if (!cols.includes('calc')) db.exec('ALTER TABLE baselines ADD COLUMN calc TEXT');
+}
+
 export function closeDb() {
   if (!db) return;
   try { db.close(); } catch { /* already closed */ }

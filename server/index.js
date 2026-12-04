@@ -6,7 +6,7 @@ import { ROOT, all, get, run, tx, openDb, closeDb } from './db.js';
 import { state, acquire, release, status } from './lock.js';
 import { buildTemplate, runImport } from './import.js';
 import {
-  METHODS, MULTI_SOURCE, ymAdd, ymRange, currentYm,
+  METHODS, MULTI_SOURCE, BASELINE_KINDS, BASELINE_CALCS, ruleStartsOnPeriod, ymAdd, ymRange, currentYm,
   computeMaterial, materialSummary, materialItem, computeComposite, compositeItem,
 } from './calc.js';
 import { exportMaterial, exportComposite } from './export.js';
@@ -376,13 +376,24 @@ app.put('/api/materials/:id/carry', (req, res) => {
 app.post('/api/materials/:id/baselines', (req, res) => {
   const m = materialRow(req.params.id);
   const price = Number(req.body.price);
-  const { start_ym, end_ym } = req.body;
-  if (req.body.price === '' || req.body.price == null || !Number.isFinite(price) || price <= 0) bad('Baseline price must be greater than 0');
+  const { start_ym } = req.body;
+  const kind = req.body.kind || 'fixed';
+  // QoQ / HoH / YoY have no end month of their own: they run until a later baseline starts.
+  const end_ym = kind === 'fixed' ? req.body.end_ym : null;
+  if (!BASELINE_KINDS.includes(kind)) bad('Invalid baseline type');
+  const rule = kind !== 'fixed';
+  const calc = rule ? req.body.calc || 'average' : null;
+  if (rule && !BASELINE_CALCS.includes(calc)) bad('Invalid calculation');
+  if (!rule && (req.body.price === '' || req.body.price == null || !Number.isFinite(price) || price <= 0)) bad('Baseline price must be greater than 0');
   if (!YM.test(start_ym || '')) bad('Effective month is required');
+  if (rule && !ruleStartsOnPeriod(kind, start_ym))
+    bad({ qoq: 'A QoQ baseline must start in the first month of a fiscal quarter (November, February, May or August)',
+      hoh: 'A HoH baseline must start in November or May', yoy: 'A YoY baseline must start in November' }[kind]);
   if (end_ym && (!YM.test(end_ym) || end_ym < start_ym)) bad('Ended month must not be before the effective month');
   tx(() => {
     run('DELETE FROM baselines WHERE material_id=? AND start_ym=?', m.id, start_ym);
-    run('INSERT INTO baselines (material_id, price, start_ym, end_ym) VALUES (?,?,?,?)', m.id, price, start_ym, end_ym || null);
+    // A rule has no price of its own (0 is only a placeholder for the NOT NULL column).
+    run('INSERT INTO baselines (material_id, price, start_ym, end_ym, kind, calc) VALUES (?,?,?,?,?,?)', m.id, rule ? 0 : price, start_ym, end_ym || null, kind, calc);
     // A baseline ends the month before the next one starts.
     const list = all('SELECT * FROM baselines WHERE material_id=? ORDER BY start_ym', m.id);
     for (let i = 0; i < list.length - 1; i++) {

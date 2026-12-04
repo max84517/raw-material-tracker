@@ -183,7 +183,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .grid.composite thead .share { color: var(--text); }
 .grid.composite th.month { min-width: 120px; }
 .grid.composite .total-row td { font-weight: 600; }
-.grid.composite .total-row > * { border-bottom: 2px solid #3b4350; }
+.grid.composite .total-row > [rowspan], .grid.composite .total-qoq > * { border-bottom: 2px solid #3b4350; }
 .grid.composite .cell.blank { background-image: repeating-linear-gradient(135deg, transparent 0 6px, rgba(255, 255, 255, 0.035) 6px 12px); cursor: help; }
 
 /* ---------- composite editor ---------- */
@@ -262,3 +262,12 @@ a.btn { text-decoration: none; display: inline-block; }
 /* ---------- export dialog ---------- */
 .export-name { font-weight: 600; margin-bottom: 12px; }
 .export-range { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* ---------- baseline calculated from HP prices ---------- */
+.baseline-form .row + .row, .baseline-calc + .row { margin-top: 12px; }
+.baseline-form select { min-width: 130px; }
+.baseline-calc { margin-top: 8px; }
+.baseline-form input[readonly] { color: var(--muted); cursor: default; }
+
+/* ---------- Avg. QoQ: one centred cell per fiscal quarter ---------- */
+.grid .sub-row.qoq-row td { text-align: center; }

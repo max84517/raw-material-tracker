@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api } from './api.js';
 import { attempt, Confirm, ExcelLink, fmtYm, IconBtn, Modal, Pct, toast, useMonthWindow, useTip } from './ui.jsx';
 
@@ -159,6 +159,17 @@ function CompositeView({ kind, id, onClose }) {
       {c[view] != null && <Pct v={c[view]} />}
     </td>
   );
+  // Avg. QoQ: one cell per fiscal quarter, spanning the months of it that are on screen.
+  const quarterRow = (cells) => win.visible.map((ym, i) => {
+    const c = cells[ym];
+    if (i > 0 && cells[win.visible[i - 1]].q === c.q) return null;
+    const span = win.visible.filter((x) => cells[x].q === c.q).length;
+    return (
+      <td key={ym} colSpan={span} title={c.qoq == null ? c.missQoq.join(String.fromCharCode(10)) : undefined}>
+        {c.q} · Avg. QoQ: <Pct v={c.qoq} />
+      </td>
+    );
+  });
   const monthClass = (ym) => (ym < d.current_ym ? 'past' : ym === d.current_ym ? 'current' : 'future');
 
   return (
@@ -196,18 +207,22 @@ function CompositeView({ kind, id, onClose }) {
             </thead>
             <tbody>
               <tr className="total-row">
-                <th className="sticky inc-name">{d.name} (total)</th>
-                <td className="share" />
-                {win.hidden > 0 && <td className="ctl" />}
+                <th rowSpan={2} className="sticky inc-name">{d.name} (total)</th>
+                <td rowSpan={2} className="share" />
+                {win.hidden > 0 && <td rowSpan={2} className="ctl" />}
                 {win.visible.map((ym) => cell(d.total[ym], ym))}
               </tr>
+              <tr className="sub-row qoq-row total-qoq">{quarterRow(d.total)}</tr>
               {d.rows.map((r) => (
-                <tr key={r.id}>
-                  <th className="sticky inc-name"><span className="inc-label" title={r.name}>{r.name}</span></th>
-                  <td className="share num">{r.pct}%</td>
-                  {win.hidden > 0 && <td className="ctl" />}
-                  {win.visible.map((ym) => cell(r.cells[ym], ym))}
-                </tr>
+                <Fragment key={r.id}>
+                  <tr>
+                    <th rowSpan={2} className="sticky inc-name"><span className="inc-label" title={r.name}>{r.name}</span></th>
+                    <td rowSpan={2} className="share num">{r.pct}%</td>
+                    {win.hidden > 0 && <td rowSpan={2} className="ctl" />}
+                    {win.visible.map((ym) => cell(r.cells[ym], ym))}
+                  </tr>
+                  <tr className="sub-row qoq-row">{quarterRow(r.cells)}</tr>
+                </Fragment>
               ))}
             </tbody>
           </table>

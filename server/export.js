@@ -42,6 +42,23 @@ const shareCell = (cell) => {
 const clip = (months, range = {}) =>
   months.filter((ym) => (!range.from || ym >= range.from) && (!range.to || ym <= range.to));
 
+/** "Avg. QoQ" row: one merged, centred percentage per fiscal quarter. */
+function quarterRow(ws, fixed, cells, bold) {
+  const row = ws.addRow(fixed);
+  const at = fixed.length + 1;
+  for (let i = 0; i < cells.length;) {
+    let j = i;
+    while (j + 1 < cells.length && cells[j + 1].q === cells[i].q) j++;
+    row.getCell(at + i).value = cells[i].qoq;
+    if (j > i) ws.mergeCells(row.number, at + i, row.number, at + j);
+    i = j + 1;
+  }
+  if (bold) row.font = { bold: true };
+  pctCells(row, at, bold);
+  for (let i = at; i < at + cells.length; i++) row.getCell(i).alignment = CENTER;
+  return row;
+}
+
 /** Header row: grey for past months, blue for the current month, dark for the rest. */
 function headRow(ws, fixed, months) {
   const cur = currentYm();
@@ -101,14 +118,14 @@ function materialSheet(ws, mat, range) {
   bh.eachCell((c) => { c.fill = HEAD; c.font = WHITE; });
   if (!mat.baselines.length) ws.addRow(['No baseline set']).font = { italic: true, color: { argb: 'FF808080' } };
   for (const b of mat.baselines) {
-    const r = ws.addRow([b.price, label(b.start_ym), label(b.end_ym || '9999-12')]);
+    const r = ws.addRow([b.label || b.price, label(b.start_ym), label(b.end_ym || '9999-12')]);
     r.getCell(1).numFmt = USD;
     r.getCell(1).alignment = { horizontal: 'left' };
   }
   ws.addRow([]);
 
   const head = headRow(ws, ['Incident', 'Metric'], months);
-  const baselineAt = (ym) => mat.baselines.find((b) => b.start_ym <= ym && ym <= (b.end_ym || '9999-12'))?.price ?? null;
+  const baselineAt = (ym) => mat.baseline_by_month[ym] ?? null;
   for (const inc of mat.incidents) {
     const cells = months.map((ym) => inc.cells[ym]);
     const r = ws.addRow([inc.name, 'Price', ...cells.map((c) => c.price)]);
@@ -116,6 +133,7 @@ function materialSheet(ws, mat, range) {
     if (inc.is_hp) r.font = { bold: true };
     pctCells(ws.addRow([inc.name, 'MoM%', ...cells.map((c) => c.mom)]), 3);
     pctCells(ws.addRow([inc.name, 'Cum%', ...cells.map((c) => c.cum)]), 3);
+    quarterRow(ws, [inc.name, 'Avg. QoQ'], cells);
     if (inc.is_hp) {
       usdCells(ws.addRow([inc.name, 'Baseline', ...months.map(baselineAt)]), 3);
       ws.addRow([inc.name, 'Method', ...cells.map((c) => methodLabel(mat, c))]);
@@ -143,6 +161,7 @@ function compositeSheet(ws, title, comp, itemLabel, range) {
       if (bold) r.font = { bold: true };
       pctCells(r, 4, bold);
     }
+    shareCell(quarterRow(ws, [name, pct, 'Avg. QoQ'], months.map((ym) => src[ym]), bold).getCell(2));
   };
   add('Total', null, comp.total, true);
   for (const r of comp.rows) add(r.name, r.pct, r.cells, false);

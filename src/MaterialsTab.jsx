@@ -66,7 +66,7 @@ export default function MaterialsTab() {
                 <td rowSpan={2} className="name">{m.name}</td>
                 <td className="r">{priceCell(m.current, false)}</td>
                 <td className="r">{priceCell(m.future, true)}</td>
-                <td className="r">{m.latest_baseline ? <span className="num">{fmtPrice(m.latest_baseline.price)}</span> : <span className="muted">—</span>}</td>
+                <td className="r">{m.latest_baseline?.price != null ? <span className="num">{fmtPrice(m.latest_baseline.price)}</span> : <span className="muted">—</span>}</td>
                 <td rowSpan={2}>{m.method_applied || <span className="muted">—</span>}</td>
                 <td rowSpan={2} className="act">
                   <ExcelLink href={`/api/materials/${m.id}/export`} />
@@ -77,7 +77,7 @@ export default function MaterialsTab() {
               <tr className="sub">
                 <td className="r">{m.current?.price != null && <MomCum {...m.current} />}</td>
                 <td className="r">{m.future?.price != null && <MomCum {...m.future} />}</td>
-                <td className="r">{m.latest_baseline && <span className="ym-tag below">Effective from {m.latest_baseline.ym.replace('-', '/')}</span>}</td>
+                <td className="r">{m.latest_baseline && <span className="ym-tag below">{{ qoq: 'QoQ from', hoh: 'HoH from', yoy: 'YoY from' }[m.latest_baseline.kind] || 'Effective from'} {m.latest_baseline.ym.replace('-', '/')}</span>}</td>
               </tr>
             </tbody>
           ))}

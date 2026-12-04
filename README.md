@@ -35,6 +35,14 @@ npm start
 - **Set baseline** defines the reference price and the month it takes effect.
   - MoM % compares with the previous month.
   - Cum % compares with the baseline that covers that month.
+  - The baseline price can be typed in, or calculated once (average, median,
+    max or min) from the HP prices of a period you choose, in fiscal quarters
+    or months. Either way it is saved as a fixed number.
+  - **QoQ**, **HoH** and **YoY** baselines are automatic: every fiscal quarter
+    (or half-year, or year) uses the average, median, max or min HP price of the one before
+    it, and this continues for new months.
+  - Fiscal year starts in November: Q1 Nov–Jan, Q2 Feb–Apr, Q3 May–Jul,
+    Q4 Aug–Oct. H1 is Q1 + Q2, H2 is Q3 + Q4.
 - The list shows Current price, Forecast price (the last month of the range),
   Latest baseline and the method applied.
 - Click or drag across price cells to see Count, Average, Sum, Max, Min and
