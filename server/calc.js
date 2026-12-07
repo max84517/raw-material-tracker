@@ -41,6 +41,12 @@ export const quarterSpanLabel = (from, to) => {
   const b = fiscalQuarter(to).replace(' ', '');
   return a === b ? a : `${a}-${b}`;
 };
+/** "2026/08-2026/10" for a run of months, "2026/08" for a single one. */
+export const monthSpanLabel = (from, to) => {
+  const a = from.replace('-', '/');
+  const b = to.replace('-', '/');
+  return a === b ? a : `${a}-${b}`;
+};
 /** Months of the fiscal quarter (qoq), half-year (hoh) or year (yoy) just before the one that contains ym. */
 export function previousPeriod(ym, kind) {
   const size = RULES[kind][1];

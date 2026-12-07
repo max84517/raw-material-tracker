@@ -119,41 +119,63 @@ function ExportDialog({ href, onClose }) {
   const range = months.length ? `from=${from}&to=${to}` : '';
   const quarters = d?.material_span ? quartersBetween(d.material_span.from, d.material_span.to) : [];
   const last = quarters.length - 1;
+  // Each side of a comparison is a run of quarters (u: 'q') or of months (u: 'm').
+  // Month n is the n-th month of the same quarters, so quarter k covers months 3k..3k+2.
+  const periods = {
+    q: quarters,
+    m: quarters.flatMap((q) => [0, 1, 2].map((n) => { const ym = ymAdd(q.from, n); return { label: fmtYm(ym), from: ym, to: ym }; })),
+  };
+  const newCmp = () => ({ a: { u: 'q', f: 0, t: 0 }, b: { u: 'q', f: last, t: last } });
   const startCompare = () => {
-    if (!cmps.length) setCmps([{ a1: 0, a2: 0, b1: last, b2: last }]);
+    if (!cmps.length) setCmps([newCmp()]);
     setStep('compare');
   };
-  const setCmp = (i, key, v) => setCmps((list) => list.map((c, j) => {
+  const setSide = (i, side, change) => setCmps((list) => list.map((c, j) => {
     if (j !== i) return c;
-    const n = { ...c, [key]: v };
-    if (n.a2 < n.a1) n.a2 = n.a1;
-    if (n.b2 < n.b1) n.b2 = n.b1;
-    return n;
+    let s = { ...c[side], ...change };
+    // Switching the unit keeps the same months: a quarter becomes its three months and back.
+    if (change.u && change.u !== c[side].u)
+      s = change.u === 'm' ? { u: 'm', f: c[side].f * 3, t: c[side].t * 3 + 2 } : { u: 'q', f: Math.floor(c[side].f / 3), t: Math.floor(c[side].t / 3) };
+    if (s.t < s.f) s.t = s.f;
+    return { ...c, [side]: s };
   }));
-  const cmpUrl = href + '?' + [range, ...cmps.map((c) => `cmp=${quarters[c.a1].from}:${quarters[c.a2].to}:${quarters[c.b1].from}:${quarters[c.b2].to}`)].filter(Boolean).join('&');
-  const pick = (i, key, min, label) => (
-    <select aria-label={label} value={cmps[i][key]} onChange={(e) => setCmp(i, key, +e.target.value)}>
-      {quarters.map((q, n) => n >= min && <option key={q.label} value={n}>{q.label}</option>)}
-    </select>
-  );
+  const sideParam = (s) => `${s.u}:${periods[s.u][s.f].from}:${periods[s.u][s.t].to}`;
+  const cmpUrl = href + '?' + [range, ...cmps.map((c) => `cmp=${sideParam(c.a)}:${sideParam(c.b)}`)].filter(Boolean).join('&');
+  const pickSide = (i, side, name) => {
+    const s = cmps[i][side];
+    const pick = (key, min, label) => (
+      <select aria-label={label} value={s[key]} onChange={(e) => setSide(i, side, { [key]: +e.target.value })}>
+        {periods[s.u].map((p, n) => n >= min && <option key={p.label} value={n}>{p.label}</option>)}
+      </select>
+    );
+    return (
+      <>
+        <select className="cmp-unit" aria-label={`Comparison ${i + 1} ${name} unit`} value={s.u} onChange={(e) => setSide(i, side, { u: e.target.value })}>
+          <option value="q">Quarter</option>
+          <option value="m">Month</option>
+        </select>
+        {pick('f', 0, `Comparison ${i + 1} ${name} from`)}<span className="muted">–</span>{pick('t', s.f, `Comparison ${i + 1} ${name} to`)}
+      </>
+    );
+  };
 
   if (step === 'compare') {
     return (
-      <Modal title="Export with comparison" onClose={onClose} size="medium">
+      <Modal title="Export with comparison" onClose={onClose} size="compare">
         <p className="muted small">
-          Each comparison adds two columns to the Summary sheet: the change of every material's average HP price from the first quarters to the second quarters, and that change × BOM %.
+          Each comparison adds two columns to the Summary sheet: the change of every material's average HP price from the first period to the second period, and that change × BOM %. Each period can be a range of fiscal quarters or of months.
         </p>
         <div className="cmp-list">
           {cmps.map((c, i) => (
             <div className="cmp-row" key={i}>
-              {pick(i, 'a1', 0, `Comparison ${i + 1} base from`)}<span className="muted">–</span>{pick(i, 'a2', c.a1, `Comparison ${i + 1} base to`)}
+              {pickSide(i, 'a', 'base')}
               <b>vs</b>
-              {pick(i, 'b1', 0, `Comparison ${i + 1} compared from`)}<span className="muted">–</span>{pick(i, 'b2', c.b1, `Comparison ${i + 1} compared to`)}
+              {pickSide(i, 'b', 'compared')}
               <IconBtn icon="trash" title={`Remove comparison ${i + 1}`} disabled={cmps.length === 1} onClick={() => setCmps((l) => l.filter((_, j) => j !== i))} />
             </div>
           ))}
         </div>
-        <button type="button" className="btn" disabled={cmps.length >= 30} onClick={() => setCmps((l) => [...l, { a1: 0, a2: 0, b1: last, b2: last }])}>+ Add comparison</button>
+        <button type="button" className="btn" disabled={cmps.length >= 30} onClick={() => setCmps((l) => [...l, newCmp()])}>+ Add comparison</button>
         <div className="actions">
           <button type="button" className="btn" onClick={() => setStep('range')}>Back</button>
           <a className="btn primary" href={cmpUrl} onClick={() => setTimeout(onClose, 0)}>Export</a>

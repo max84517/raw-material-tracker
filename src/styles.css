@@ -100,6 +100,7 @@ table { border-collapse: collapse; width: 100%; }
 .modal { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: 560px; max-width: 100%; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
 .modal.small { width: 420px; margin-top: 8vh; }
 .modal.medium { width: 680px; }
+.modal.compare { width: 800px; }
 .modal.wide { width: 1240px; }
 .modal-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--line); }
 .modal-head h2 { font-size: 16px; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -275,5 +276,6 @@ a.btn { text-decoration: none; display: inline-block; }
 /* ---------- export with comparison ---------- */
 .cmp-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 12px; }
 .cmp-row { display: flex; align-items: center; gap: 8px; }
-.cmp-row select { min-width: 104px; }
+.cmp-row select { min-width: 100px; }
+.cmp-row select.cmp-unit { min-width: 92px; }
 .cmp-row b { margin: 0 6px; }

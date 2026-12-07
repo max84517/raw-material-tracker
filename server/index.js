@@ -110,17 +110,24 @@ function exportRange(req) {
 
 /**
  * Optional comparisons on a Feature Value export, one per "cmp" parameter:
- *   cmp=2023-11:2024-04:2026-08:2027-01  (base from:to, then compared from:to, whole fiscal quarters)
+ *   cmp=q:2023-11:2024-04:m:2026-08:2026-09  (base unit:from:to, then compared unit:from:to)
+ * Unit q is a run of whole fiscal quarters, unit m is any run of months.
+ * The older form cmp=from:to:from:to means quarters on both sides.
  */
 function exportComparisons(req) {
   const raw = [req.query.cmp ?? []].flat();
   if (raw.length > 30) bad('Too many comparisons');
   return raw.map((v) => {
-    const p = String(v).split(':');
-    if (p.length !== 4 || !p.every((ym) => YM.test(ym)) || p[0] > p[1] || p[2] > p[3]) bad('Invalid comparison');
-    if (!isQuarterEdge(p[0], 'start') || !isQuarterEdge(p[1], 'end') || !isQuarterEdge(p[2], 'start') || !isQuarterEdge(p[3], 'end'))
-      bad('A comparison must use whole fiscal quarters');
-    return { base: { from: p[0], to: p[1] }, other: { from: p[2], to: p[3] } };
+    let p = String(v).split(':');
+    if (p.length === 4) p = ['q', p[0], p[1], 'q', p[2], p[3]];
+    if (p.length !== 6) bad('Invalid comparison');
+    const side = ([unit, from, to]) => {
+      if (!['q', 'm'].includes(unit) || !YM.test(from) || !YM.test(to) || from > to) bad('Invalid comparison');
+      if (unit === 'q' && (!isQuarterEdge(from, 'start') || !isQuarterEdge(to, 'end')))
+        bad('A quarter comparison must use whole fiscal quarters');
+      return { unit, from, to };
+    };
+    return { base: side(p.slice(0, 3)), other: side(p.slice(3)) };
   });
 }
 

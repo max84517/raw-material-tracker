@@ -2,7 +2,7 @@
 // A Key component / Feature Value is a workbook: its own sheet (MoM% and Cum%
 // together), a Composition sheet, then one sheet per item underneath it.
 import ExcelJS from 'exceljs';
-import { methodLabel, currentYm, quarterSpanLabel } from './calc.js';
+import { methodLabel, currentYm, quarterSpanLabel, monthSpanLabel } from './calc.js';
 
 const label = (ym) => ym.replace('-', ' ');
 const fill = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
@@ -172,9 +172,12 @@ function compositeSheet(ws, title, comp, itemLabel, range) {
 /**
  * First sheet of a Feature Value file: every material with its share of the whole
  * Feature Value (BOM %). Each comparison adds two columns under a merged heading:
- *   Material cost up %        = average HP price of the compared quarters against the base quarters
+ *   Material cost up %        = average HP price of the compared period against the base period
+ *                               (each period is a run of fiscal quarters or of months)
  *   FV cost up % (Estimated)  = Material cost up % x BOM %
  */
+const spanLabel = (s) => (s.unit === 'm' ? monthSpanLabel : quarterSpanLabel)(s.from, s.to);
+
 function summarySheet(ws, bundle, comparisons) {
   const fixed = ['Component', 'Material', 'BOM %'];
   const two = comparisons.length > 0; // two header rows only when there is something to group
@@ -184,7 +187,7 @@ function summarySheet(ws, bundle, comparisons) {
     fixed.forEach((_, i) => ws.mergeCells(1, i + 1, 2, i + 1));
     comparisons.forEach((c, i) => {
       const col = fixed.length + 1 + i * 2;
-      top.getCell(col).value = `${quarterSpanLabel(c.base.from, c.base.to)} vs ${quarterSpanLabel(c.other.from, c.other.to)}`;
+      top.getCell(col).value = `${spanLabel(c.base)} vs ${spanLabel(c.other)}`;
       ws.mergeCells(1, col, 1, col + 1);
       sub.getCell(col).value = 'Material cost up %';
       sub.getCell(col + 1).value = ['FV cost up %', '(Estimated)'].join(String.fromCharCode(10));
@@ -234,7 +237,7 @@ function summarySheet(ws, bundle, comparisons) {
     ws.getColumn(i).eachCell((c) => { len = Math.max(len, String(c.text ?? '').length); });
     ws.getColumn(i).width = Math.min(Math.max(len + 3, 10), 32);
   }
-  for (let i = 0; i < comparisons.length * 2; i++) ws.getColumn(fixed.length + 1 + i).width = 20;
+  for (let i = 0; i < comparisons.length * 2; i++) ws.getColumn(fixed.length + 1 + i).width = 21;
   // Grid lines around every cell of the table.
   const line = { style: 'thin', color: { argb: 'FF6B7280' } };
   for (let r = 1; r <= ws.rowCount; r++)

@@ -87,11 +87,12 @@ component with its **BOM %** (material share in the component × component
 share in the Feature Value).
 
 **Export with comparison** adds columns to the Summary sheet. Each comparison is
-a pair of fiscal quarter ranges, for example `FY24Q1-FY24Q2 vs FY26Q4-FY27Q1`,
-and you can add as many as you need. Each one adds:
+a pair of periods, and each period is a range of fiscal quarters or of months,
+for example `FY24Q1-FY24Q2 vs FY26Q4-FY27Q1` or `FY26Q4 vs 2026/11-2026/12`.
+You can add as many as you need. Each one adds:
 
-- **Material cost up %**: the average HP price of the second range against the
-  average of the first range.
+- **Material cost up %**: the average HP price of the second period against the
+  average of the first period.
 - **FV cost up % (Estimated)**: Material cost up % × BOM %.
 
 ## Sharing with a team
